@@ -1,0 +1,469 @@
+import tkinter as tk
+from tkinter import ttk, messagebox, simpledialog 
+import random
+
+
+
+DATA = {
+    "CWTS": [],
+    "Intro to Comp": [],
+    "CompProg": [],
+}
+
+class NotesForYouApp(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("Notes For You - Flashcard App")
+        self.geometry("800x600")
+
+        self.container = tk.Frame(self)
+        self.container.pack(side="top", fill="both", expand=True)
+        self.container.grid_rowconfigure(0, weight=1)
+        self.container.grid_columnconfigure(0, weight=1)
+
+        self.frames = {}
+        self.current_deck = None 
+
+        self._setup_frames()
+        
+        self.show_frame("FrontPage")
+
+    def _setup_frames(self):
+        
+        frame = FrontPage(self.container, self)
+        self.frames["FrontPage"] = frame
+        frame.grid(row=0, column=0, sticky="nsew")
+
+        
+        frame = DeckViewPage(self.container, self)
+        self.frames["DeckViewPage"] = frame
+        frame.grid(row=0, column=0, sticky="nsew")
+        
+       
+        frame = AddCardPage(self.container, self)
+        self.frames["AddCardPage"] = frame
+        frame.grid(row=0, column=0, sticky="nsew")
+        
+        
+        frame = ReviewPage(self.container, self)
+        self.frames["ReviewPage"] = frame
+        frame.grid(row=0, column=0, sticky="nsew")
+
+    def show_frame(self, page_name, deck_name=None):
+        frame = self.frames[page_name]
+        
+        if page_name == "FrontPage":
+            frame.update_deck_list()
+        
+        elif page_name == "DeckViewPage":
+            if deck_name:
+                self.current_deck = deck_name
+            frame.update_card_list(self.current_deck)
+        
+        elif page_name == "ReviewPage":
+            if self.current_deck and DATA.get(self.current_deck):
+                frame.start_review_session(self.current_deck)
+            else:
+                messagebox.showwarning("Empty Deck", "Cannot start review. The deck is empty.")
+                return 
+
+        frame.tkraise()
+
+    def add_card_to_deck(self, deck_name, front_text, back_text):
+        if front_text and back_text:
+            DATA[deck_name].append((front_text, back_text))
+            messagebox.showinfo("Success", f"Card added to '{deck_name}'!")
+            self.show_frame("DeckViewPage")
+        else:
+            messagebox.showerror("Error", "Both front and back fields must be filled.")
+
+    
+    def add_new_deck(self, deck_name):
+        deck_name = deck_name.strip()
+        if not deck_name:
+            messagebox.showerror("Error", "Deck name cannot be empty.")
+            return
+
+        if deck_name in DATA:
+            messagebox.showerror("Error", f"Deck '{deck_name}' already exists.")
+            return
+
+        DATA[deck_name] = []
+        messagebox.showinfo("Success", f"New deck '{deck_name}' created!")
+        self.show_frame("FrontPage")
+
+    
+    def delete_deck(self, deck_name):
+        if deck_name in DATA:
+            if messagebox.askyesno("Confirm Deletion", f"Are you sure you want to delete the deck: '{deck_name}'?\nThis action cannot be undone."):
+                del DATA[deck_name]
+                if self.current_deck == deck_name:
+                    self.current_deck = None
+                messagebox.showinfo("Deleted", f"Deck '{deck_name}' has been successfully deleted.")
+                self.show_frame("FrontPage")
+            
+    
+    def delete_card(self, deck_name, card_index):
+        if deck_name in DATA and 0 <= card_index < len(DATA[deck_name]):
+            card_front_text = DATA[deck_name][card_index][0]
+            
+            if messagebox.askyesno("Confirm Deletion", f"Are you sure you want to delete this card from '{deck_name}'?\n\nFront: {card_front_text}"):
+                del DATA[deck_name][card_index]
+                messagebox.showinfo("Deleted", "Card has been successfully deleted.")
+                self.show_frame("DeckViewPage") 
+        else:
+            messagebox.showwarning("Error", "Invalid card selection.")
+
+
+class FrontPage(tk.Frame):
+    def __init__(self, parent, controller):
+        tk.Frame.__init__(self, parent)
+        self.controller = controller
+
+        
+        header_frame = tk.Frame(self)
+        header_frame.pack(pady=10, fill='x', padx=20)
+        
+        tk.Label(header_frame, text="📚 My Decks / Lessons", font=('Arial', 18, 'bold')).pack(side=tk.LEFT)
+        
+       
+        control_frame = tk.Frame(header_frame)
+        control_frame.pack(side=tk.RIGHT)
+        
+        
+        tk.Button(control_frame, text=" Add New Deck", command=self._prompt_new_deck, bg='lightgreen').pack(side=tk.LEFT, padx=5)
+        
+        
+        self.delete_deck_button = tk.Button(control_frame, text="🗑️ Delete Deck", command=self._prompt_delete_deck, bg='salmon', state=tk.DISABLED)
+        self.delete_deck_button.pack(side=tk.LEFT, padx=5)
+
+
+        self.deck_frame = tk.Frame(self)
+        self.deck_frame.pack(pady=20, padx=20, fill='x')
+
+        self.update_deck_list()
+        
+        self.selected_deck = None
+
+    def update_deck_list(self):
+        for widget in self.deck_frame.winfo_children():
+            widget.destroy()
+
+        row = 0
+        col = 0
+        for deck_name in DATA.keys():
+            
+            def select_and_view(d):
+                self.selected_deck = d
+                self._update_delete_button_state()
+                self.controller.show_frame("DeckViewPage", d)
+
+            button = tk.Button(self.deck_frame, 
+                               text=f"{deck_name}\n({len(DATA[deck_name])} cards)", 
+                               command=lambda d=deck_name: select_and_view(d),
+                               font=('Arial', 12),
+                               width=15, height=5,
+                               bg='lightblue',
+                               relief=tk.RAISED)
+            
+            button.grid(row=row, column=col, padx=10, pady=10, sticky="nsew")
+            self.deck_frame.grid_columnconfigure(col, weight=1)
+
+            col += 1
+            if col > 3: 
+                col = 0
+                row += 1
+                
+        self._update_delete_button_state()
+
+
+    def _prompt_new_deck(self):
+        new_deck_name = simpledialog.askstring("New Deck", "Enter the name for the new deck:", parent=self)
+        if new_deck_name:
+            self.controller.add_new_deck(new_deck_name)
+
+    
+    def _prompt_delete_deck(self):
+        if not DATA:
+            messagebox.showwarning("Warning", "No decks available to delete.")
+            return
+
+        deck_names = list(DATA.keys())
+        
+        delete_dialog = tk.Toplevel(self.controller)
+        delete_dialog.title("Delete Deck")
+        delete_dialog.geometry("300x150")
+        delete_dialog.transient(self.controller)
+        delete_dialog.grab_set()
+
+        tk.Label(delete_dialog, text="Select a deck to delete:", font=('Arial', 10)).pack(pady=10)
+
+       
+        selected_deck_var = tk.StringVar(delete_dialog)
+        selected_deck_var.set(deck_names[0] if deck_names else "")
+        
+        deck_chooser = ttk.Combobox(delete_dialog, textvariable=selected_deck_var, values=deck_names, state="readonly")
+        deck_chooser.pack(pady=5, padx=20, fill='x')
+        
+        def confirm_delete():
+            deck_to_delete = selected_deck_var.get()
+            if deck_to_delete:
+                delete_dialog.destroy()
+                self.controller.delete_deck(deck_to_delete)
+            else:
+                messagebox.showerror("Error", "Please select a deck.")
+
+        tk.Button(delete_dialog, text="Confirm Delete", command=confirm_delete, bg='salmon').pack(pady=10)
+        
+        self.controller.wait_window(delete_dialog)
+
+    def _update_delete_button_state(self):
+        
+        if DATA:
+            self.delete_deck_button.config(state=tk.NORMAL)
+        else:
+            self.delete_deck_button.config(state=tk.DISABLED)
+
+
+class DeckViewPage(tk.Frame):
+    def __init__(self, parent, controller):
+        tk.Frame.__init__(self, parent)
+        self.controller = controller
+
+        self.title_label = tk.Label(self, text="", font=('Arial', 18, 'bold'))
+        self.title_label.pack(pady=10)
+
+        button_frame = tk.Frame(self)
+        button_frame.pack(pady=10)
+
+        tk.Button(button_frame, text="🔙 Back to Decks", command=lambda: controller.show_frame("FrontPage")).pack(side=tk.LEFT, padx=5)
+        
+        tk.Button(button_frame, text="➕ Add Card", command=lambda: controller.show_frame("AddCardPage")).pack(side=tk.LEFT, padx=5)
+        
+        
+        self.delete_card_button = tk.Button(button_frame, text="🗑️ Delete Card", command=self._delete_selected_card, bg='salmon', state=tk.DISABLED)
+        self.delete_card_button.pack(side=tk.LEFT, padx=5)
+        
+        tk.Button(button_frame, text="▶️ Learn/Review", command=self.start_review).pack(side=tk.LEFT, padx=5)
+
+        self.card_list_frame = tk.Frame(self)
+        self.card_list_frame.pack(pady=10, padx=20, fill='both', expand=True)
+        
+        self.card_listbox = None 
+
+    def update_card_list(self, deck_name):
+        self.title_label.config(text=f"Card Deck: {deck_name}")
+        
+        for widget in self.card_list_frame.winfo_children():
+            widget.destroy()
+
+        
+        self.card_listbox = tk.Listbox(self.card_list_frame, font=('Arial', 12), height=15, selectmode=tk.SINGLE)
+        self.card_listbox.pack(fill='both', expand=True)
+        
+        self.card_listbox.bind('<<ListboxSelect>>', self._update_delete_button_state)
+
+        cards = DATA.get(deck_name, [])
+        if not cards:
+            self.card_listbox.insert(tk.END, "No cards added yet. Click 'Add Card' to start!")
+        
+        for i, (front, back) in enumerate(cards):
+            self.card_listbox.insert(tk.END, f"Card {i+1}: {front}")
+            
+        self._update_delete_button_state() 
+
+    def _update_delete_button_state(self, event=None):
+        
+        if self.card_listbox and self.card_listbox.curselection():
+            self.delete_card_button.config(state=tk.NORMAL)
+        else:
+            self.delete_card_button.config(state=tk.DISABLED)
+            
+    
+    def _delete_selected_card(self):
+        if not self.card_listbox:
+            return
+
+        selected_indices = self.card_listbox.curselection()
+        if not selected_indices:
+            messagebox.showwarning("Selection Error", "Please select a card to delete.")
+            return
+
+        
+        card_index_to_delete = selected_indices[0] 
+        
+        current_deck = self.controller.current_deck
+        if current_deck:
+            self.controller.delete_card(current_deck, card_index_to_delete)
+
+
+    def start_review(self):
+        if self.controller.current_deck and DATA.get(self.controller.current_deck):
+            self.controller.show_frame("ReviewPage")
+        else:
+            messagebox.showwarning("Empty Deck", "Cannot start review. The deck is empty.")
+
+class AddCardPage(tk.Frame):
+    def __init__(self, parent, controller):
+        tk.Frame.__init__(self, parent)
+        self.controller = controller
+
+        tk.Label(self, text="➕ Add a New Card", font=('Arial', 18, 'bold')).pack(pady=20)
+        
+        tk.Label(self, text="Front (Question/Term):", font=('Arial', 12)).pack(pady=(10, 0))
+        self.front_text = tk.Text(self, height=5, width=60, font=('Arial', 10))
+        self.front_text.pack(padx=20)
+        
+        tk.Label(self, text="Back (Answer/Definition):", font=('Arial', 12)).pack(pady=(10, 0))
+        self.back_text = tk.Text(self, height=5, width=60, font=('Arial', 10))
+        self.back_text.pack(padx=20)
+
+        button_frame = tk.Frame(self)
+        button_frame.pack(pady=20)
+        
+        tk.Button(button_frame, text="✅ Save Card", command=self._save_card, bg='lightgreen').pack(side=tk.LEFT, padx=10)
+        tk.Button(button_frame, text="❌ Cancel", command=lambda: controller.show_frame("DeckViewPage"), bg='salmon').pack(side=tk.LEFT, padx=10)
+
+    def _save_card(self):
+        current_deck = self.controller.current_deck
+        if not current_deck:
+             messagebox.showerror("Error", "No deck selected.")
+             return
+
+        front = self.front_text.get("1.0", tk.END).strip()
+        back = self.back_text.get("1.0", tk.END).strip()
+
+        if front and back:
+            self.controller.add_card_to_deck(current_deck, front, back)
+            self.front_text.delete("1.0", tk.END)
+            self.back_text.delete("1.0", tk.END)
+        else:
+            messagebox.showerror("Error", "Please fill both the Front and Back fields.")
+
+class ReviewPage(tk.Frame):
+    def __init__(self, parent, controller):
+        tk.Frame.__init__(self, parent)
+        self.controller = controller
+        
+        self.cards = []
+        self.current_card_index = 0
+        self.is_front_side = True
+
+        
+        self.header_label = tk.Label(self, text="✨ Review Session", font=('Arial', 18, 'bold'))
+        self.header_label.pack(pady=10)
+        
+        self.progress_label = tk.Label(self, text="Card 0/0", font=('Arial', 12))
+        self.progress_label.pack(pady=5)
+
+        
+        self.card_display = tk.Frame(self, borderwidth=2, relief="groove", bg="#f0f0f0")
+        self.card_display.pack(pady=20, padx=50, fill='both', expand=True)
+        
+        self.card_text_label = tk.Label(self.card_display, text="Press START to begin", 
+                                        font=('Arial', 16), wraplength=600, justify=tk.CENTER,
+                                        bg="#f0f0f0", anchor="center")
+        self.card_text_label.pack(expand=True, padx=20, pady=50)
+
+        
+        button_frame = tk.Frame(self)
+        button_frame.pack(pady=10)
+
+        self.prev_button = tk.Button(button_frame, text="◀️ Previous", command=self.prev_card, state=tk.DISABLED)
+        self.prev_button.pack(side=tk.LEFT, padx=10)
+        
+        self.flip_button = tk.Button(button_frame, text="🔄 Flip Card", command=self.flip_card, state=tk.DISABLED, bg='gold')
+        self.flip_button.pack(side=tk.LEFT, padx=10)
+        
+        self.next_button = tk.Button(button_frame, text="Next ▶️", command=self.next_card, state=tk.DISABLED)
+        self.next_button.pack(side=tk.LEFT, padx=10)
+        
+        tk.Button(self, text="🛑 Finish Review", command=lambda: controller.show_frame("DeckViewPage"), bg='salmon').pack(pady=10)
+
+    def start_review_session(self, deck_name):
+        self.header_label.config(text=f"✨ Review Session: {deck_name}")
+        self.cards = list(DATA[deck_name]) # Make a copy
+        random.shuffle(self.cards)
+        self.current_card_index = 0
+        self.is_front_side = True
+        
+        if self.cards:
+            self._update_card_display()
+            self._update_buttons(enable_next=True)
+        else:
+            self.card_text_label.config(text="No cards to review.")
+            self._update_buttons(enable_next=False)
+
+    def _update_card_display(self):
+        if not self.cards:
+            self.card_text_label.config(text="Review Finished!")
+            self.progress_label.config(text=f"Card {len(self.cards)}/{len(self.cards)}")
+            self._update_buttons(enable_next=False)
+            messagebox.showinfo("Review Complete", f"You have finished reviewing all {len(self.cards)} cards in the deck!")
+            self.controller.show_frame("DeckViewPage")
+            return
+            
+        total_cards = len(self.cards)
+        current_card_data = self.cards[self.current_card_index]
+        
+        
+        text_to_display = current_card_data[0] if self.is_front_side else current_card_data[1]
+        side_indicator = "FRONT" if self.is_front_side else "BACK"
+
+        self.card_text_label.config(text=text_to_display)
+        self.progress_label.config(text=f"Card {self.current_card_index + 1}/{total_cards} ({side_indicator})")
+        
+        self._update_buttons()
+
+    def flip_card(self):
+        self.is_front_side = not self.is_front_side
+        self._update_card_display()
+
+    def next_card(self):
+       
+        if self.current_card_index < len(self.cards) - 1:
+            self.current_card_index += 1
+            self.is_front_side = True 
+            self._update_card_display()
+        elif self.current_card_index == len(self.cards) - 1:
+            
+            self.cards = [] 
+            self._update_card_display()
+
+
+    def prev_card(self):
+        
+        if self.current_card_index > 0:
+            self.current_card_index -= 1
+            self.is_front_side = True 
+            self._update_card_display()
+
+    def _update_buttons(self, enable_next=True):
+        
+        if not self.cards:
+             self.prev_button.config(state=tk.DISABLED)
+             self.next_button.config(state=tk.DISABLED)
+             self.flip_button.config(state=tk.DISABLED)
+             return
+
+        
+        if self.current_card_index > 0:
+            self.prev_button.config(state=tk.NORMAL)
+        else:
+            self.prev_button.config(state=tk.DISABLED)
+
+    
+        if self.current_card_index < len(self.cards) - 1 and enable_next:
+            self.next_button.config(state=tk.NORMAL)
+            self.flip_button.config(state=tk.NORMAL)
+        else: 
+            self.next_button.config(state=tk.NORMAL) 
+            self.flip_button.config(state=tk.NORMAL)
+
+
+if __name__ == "__main__":
+    if not DATA:
+        DATA["Sample Deck"] = []
+    
+    app = NotesForYouApp()
+    app.mainloop()
